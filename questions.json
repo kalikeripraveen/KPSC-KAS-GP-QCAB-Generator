@@ -1,272 +1,1852 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KPSC Mains PYQ QCAB Generator</title>
-  <style>
-    :root {
-      --primary: #1e3a8a;
-      --border: #cbd5e1;
-      --bg: #f8fafc;
-    }
-
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: #0f172a; }
-
-    /* --- Screen UI --- */
-    .app-container { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-    header h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
-
-    .controls {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 12px; background: #fff; padding: 16px; border-radius: 8px;
-      border: 1px solid var(--border); margin-bottom: 16px;
-    }
-    select, button {
-      padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.95rem;
-    }
-    button.primary {
-      background: var(--primary); color: #fff; border: none; cursor: pointer; font-weight: 600;
-    }
-    button.primary:hover { opacity: 0.92; }
-    button.secondary { background: #fff; cursor: pointer; }
-
-    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .question-list { display: flex; flex-direction: column; gap: 10px; }
-    .q-card {
-      background: #fff; border: 1px solid var(--border); border-radius: 8px;
-      padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start;
-    }
-    .q-meta { font-size: 0.8rem; color: #475569; margin-bottom: 4px; font-weight: 600; }
-
-    /* --- Print / QCAB Layout (Hidden on Screen) --- */
-    #print-area { display: none; }
-
-    @media print {
-      @page { size: A4 portrait; margin: 10mm; }
-      body { background: #fff; }
-      .app-container { display: none !important; }
-      #print-area { display: block !important; }
-
-      .qcab-page {
-        width: 190mm;
-        height: 277mm;
-        border: 1.5px solid #000;
-        display: flex;
-        flex-direction: column;
-        page-break-after: always;
-        position: relative;
-      }
-
-      .qcab-header {
-        border-bottom: 1.5px solid #000;
-        padding: 8px 12px;
-        font-size: 11pt;
-        font-weight: 600;
-        line-height: 1.4;
-      }
-      .qcab-header .meta {
-        font-size: 9pt;
-        font-weight: 400;
-        color: #333;
-        margin-top: 4px;
-        display: flex;
-        justify-content: space-between;
-      }
-
-      .qcab-body {
-        flex: 1;
-        display: flex;
-      }
-      .margin-col {
-        width: 24mm;
-        border-right: 1px solid #000;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        writing-mode: vertical-rl;
-        transform: rotate(180deg);
-        font-size: 8.5pt;
-        color: #555;
-        letter-spacing: 0.5px;
-      }
-      .margin-col.right {
-        border-right: none;
-        border-left: 1px solid #000;
-      }
-      .write-area { flex: 1; }
-
-      .qcab-footer {
-        border-top: 1px solid #000;
-        padding: 4px 10px;
-        font-size: 8.5pt;
-        display: flex;
-        justify-content: space-between;
-      }
-    }
-  </style>
-</head>
-<body>
-
-  <div class="app-container">
-    <header>
-      <h1>KPSC Mains PYQ QCAB Generator</h1>
-      <button class="primary" onclick="generateQCAB()">Generate QCAB PDF</button>
-    </header>
-
-    <div class="controls">
-      <select id="filter-paper"><option value="ALL">All Papers</option></select>
-      <select id="filter-year"><option value="ALL">All Years</option></select>
-      <select id="filter-topic"><option value="ALL">All Topics</option></select>
-      <select id="line-style">
-        <option value="blank">Blank Writing Space (Exam Style)</option>
-        <option value="ruled">Ruled Lines</option>
-      </select>
-    </div>
-
-    <div class="toolbar">
-      <div>
-        <button class="secondary" onclick="toggleAll(true)">Select All Filtered</button>
-        <button class="secondary" onclick="toggleAll(false)">Clear Selection</button>
-      </div>
-      <span id="selected-count">0 questions selected</span>
-    </div>
-
-    <div id="question-list" class="question-list">Loading questions...</div>
-  </div>
-
-  <!-- Hidden container populated for A4 PDF printing -->
-  <div id="print-area"></div>
-
-  <script>
-    let allQuestions = [];
-    const selectedIds = new Set();
-
-    async function init() {
-      const res = await fetch('./questions.json');
-      allQuestions = await res.json();
-      populateFilters();
-      renderList();
-    }
-
-    function populateFilters() {
-      const fill = (id, key) => {
-        const select = document.getElementById(id);
-        const values = [...new Set(allQuestions.map(q => q[key]))].sort();
-        values.forEach(v => {
-          const opt = document.createElement('option');
-          opt.value = v;
-          opt.textContent = v;
-          select.appendChild(opt);
-        });
-        select.addEventListener('change', renderList);
-      };
-      fill('filter-paper', 'paper');
-      fill('filter-year', 'year');
-      fill('filter-topic', 'topic');
-    }
-
-    function getFiltered() {
-      const paper = document.getElementById('filter-paper').value;
-      const year = document.getElementById('filter-year').value;
-      const topic = document.getElementById('filter-topic').value;
-      return allQuestions.filter(q =>
-        (paper === 'ALL' || q.paper === paper) &&
-        (year === 'ALL' || String(q.year) === year) &&
-        (topic === 'ALL' || q.topic === topic)
-      );
-    }
-
-    function renderList() {
-      const container = document.getElementById('question-list');
-      const filtered = getFiltered();
-      container.innerHTML = '';
-
-      filtered.forEach(q => {
-        const card = document.createElement('label');
-        card.className = 'q-card';
-        const checked = selectedIds.has(q.id) ? 'checked' : '';
-        card.innerHTML = `
-          <input type="checkbox" ${checked} onchange="toggleOne('${q.id}', this.checked)" />
-          <div>
-            <div class="q-meta">${q.paper} | ${q.year} | ${q.topic} | ${q.marks} Marks (${q.words} words, ${q.pages} pages)</div>
-            <div>${q.question}</div>
-          </div>
-        `;
-        container.appendChild(card);
-      });
-      updateCount();
-    }
-
-    function toggleOne(id, isChecked) {
-      isChecked ? selectedIds.add(id) : selectedIds.delete(id);
-      updateCount();
-    }
-
-    function toggleAll(state) {
-      getFiltered().forEach(q => state ? selectedIds.add(q.id) : selectedIds.delete(q.id));
-      renderList();
-    }
-
-    function updateCount() {
-      document.getElementById('selected-count').textContent = `${selectedIds.size} questions selected`;
-    }
-
-    function generateQCAB() {
-      const chosen = allQuestions.filter(q => selectedIds.has(q.id));
-      if (!chosen.length) return alert('Select at least one question first.');
-
-      const isRuled = document.getElementById('line-style').value === 'ruled';
-      const ruledBg = isRuled
-        ? 'background: repeating-linear-gradient(to bottom, transparent, transparent 29px, #cbd5e1 30px);'
-        : '';
-
-      const printArea = document.getElementById('print-area');
-      printArea.innerHTML = '';
-
-      let pageNumber = 1;
-      chosen.forEach((q, idx) => {
-        for (let p = 1; p <= q.pages; p++) {
-          const page = document.createElement('div');
-          page.className = 'qcab-page';
-
-          const headerHtml = p === 1
-            ? `<div class="qcab-header">
-                 <div>Q${idx + 1}. ${q.question}</div>
-                 <div class="meta">
-                   <span>KPSC ${q.paper} (${q.year}) - ${q.topic}</span>
-                   <span>${q.marks} Marks | ${q.words} Words</span>
-                 </div>
-               </div>`
-            : `<div class="qcab-header">
-                 <div class="meta">
-                   <span>Q${idx + 1} (Continued)</span>
-                   <span>KPSC ${q.paper} (${q.year})</span>
-                 </div>
-               </div>`;
-
-          page.innerHTML = `
-            ${headerHtml}
-            <div class="qcab-body">
-              <div class="margin-col">Candidates must not write on this margin</div>
-              <div class="write-area" style="${ruledBg}"></div>
-              <div class="margin-col right">Candidates must not write on this margin</div>
-            </div>
-            <div class="qcab-footer">
-              <span>KPSC Mains Practice QCAB</span>
-              <span>Page ${pageNumber++}</span>
-            </div>
-          `;
-          printArea.appendChild(page);
-        }
-      });
-
-      window.print();
-    }
-
-    init();
-  </script>
-</body>
-</html>
+[
+  {
+    "id": "2014-GS1-01",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the ideas which the Satya Shodhaka Samaj articulated and built up a movement to empower the underprivileged classes."
+  },
+  {
+    "id": "2014-GS1-02",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the meaning and nature of Total Revolution and highlight its significance in the socio-political life of contemporary India."
+  },
+  {
+    "id": "2014-GS1-03",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the main features of sculpture art during the Rashtrakuta period."
+  },
+  {
+    "id": "2014-GS1-04",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "What do you think were the causes for the rise of Sufism in Karnataka?"
+  },
+  {
+    "id": "2014-GS1-05",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write about the importance of the backward class struggle in the Karnataka Independence movement."
+  },
+  {
+    "id": "2014-GS1-06",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Describe different stages of the unification of Karnataka from 1916 to 1956."
+  },
+  {
+    "id": "2014-GS1-07",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Elucidate the favourable factors responsible for the upliftment of women's status in Modern India."
+  },
+  {
+    "id": "2014-GS1-08",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the nature of the Indian party system."
+  },
+  {
+    "id": "2014-GS1-09",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the broad features of financial relations between the Union and the States in India."
+  },
+  {
+    "id": "2014-GS1-10",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the 74th Constitutional Amendment related to urban local governments."
+  },
+  {
+    "id": "2014-GS1-11",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Examine the bearings of the Jajmani system on traditional rural society in India and the changes which have influenced the Jajmani system."
+  },
+  {
+    "id": "2014-GS1-12",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Define economic development and discuss the impact of social determinants on economic development."
+  },
+  {
+    "id": "2014-GS1-13",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the role of Panchayat Raj in changing the traditional power structure in rural India."
+  },
+  {
+    "id": "2014-GS1-14",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the growth of the Karnataka economy during the Plan Era."
+  },
+  {
+    "id": "2014-GS1-15",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Critically examine India's Balance of Payments trends during 1950–2005 and explain the phase of crisis during 1990–92."
+  },
+  {
+    "id": "2014-GS1-16",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Critically evaluate India's trade policy of 'Import liberalisation for export promotion'."
+  },
+  {
+    "id": "2014-GS1-17",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "What are the major objectives of the Special Development Plan (SDP) introduced by the Government of Karnataka to reduce regional imbalances? Critically examine the implementation of SDP."
+  },
+  {
+    "id": "2014-GS1-18",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "'India's economic development in recent years is services sector led.' Justify."
+  },
+  {
+    "id": "2014-GS1-19",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Data Interpretation & Quantitative",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "High cholesterol levels in the blood have been associated with an increased risk of heart attack. Breakdown of common oils (Monounsaturated / Polyunsaturated / Saturated): Olive oil (72.3% / 10.6% / 17.1%), Peanut oil (48.1% / 31.5% / 20.4%), Butter (30.0% / 4.0% / 66.0%), Corn oil (27.6% / 57.9% / 14.5%), Soybean oil (23.4% / 61.0% / 15.6%), Sunflower oil (13.1% / 77.7% / 9.2%). Construct a bar chart showing the percentage of monounsaturates in the six oils. Also prepare a pie chart showing the breakdown of olive oil into the three kinds of fatty acids. Comment based on the bar and pie charts."
+  },
+  {
+    "id": "2014-GS1-20",
+    "year": 2014,
+    "paper": "GS-1",
+    "topic": "Data Interpretation & Quantitative",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "A cricket team of eleven cricketers is to be formed from sixteen cricketers, which include five bowlers and two wicket keepers. Find the number of ways a team can be chosen if: (a) There are exactly three bowlers and one wicket keeper; and (b) There are three bowlers and at least one wicket keeper."
+  },
+  {
+    "id": "2015-GS1-01",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the difference between the Indus civilization and Vedic civilization."
+  },
+  {
+    "id": "2015-GS1-02",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "How did Sir Syed Ahmed Khan articulate the identity and existential issues of Muslims in India?"
+  },
+  {
+    "id": "2015-GS1-03",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write a note on Kailasanatha Temple and Dashavatar Cave architecture of the Rashtrakutas."
+  },
+  {
+    "id": "2015-GS1-04",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the foreign policy of Aliya Ramaraya and write a brief note on its effects."
+  },
+  {
+    "id": "2015-GS1-05",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the economic development of Mysore under Diwan Mirza Ismail."
+  },
+  {
+    "id": "2015-GS1-06",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Describe the importance of the 1946 Unification Conference."
+  },
+  {
+    "id": "2015-GS1-07",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the importance of the Belgaum Congress Session."
+  },
+  {
+    "id": "2015-GS1-08",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Do you consider that the L.G. Havanur Committee report is a Bible for backward classes in Karnataka? Discuss."
+  },
+  {
+    "id": "2015-GS1-09",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is a social movement? Bring out two important features of a social movement."
+  },
+  {
+    "id": "2015-GS1-10",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Describe the concept of Role and Role Conflict. Discuss the nature and extent of role conflict among working women in India."
+  },
+  {
+    "id": "2015-GS1-11",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the limitations on the power of the State Legislature."
+  },
+  {
+    "id": "2015-GS1-12",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the role of the Punchhi Commission Report as regards federal restructuring in India with special reference to the autonomy claimed by States."
+  },
+  {
+    "id": "2015-GS1-13",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is a market economy? Discuss the social consequences of a market economy."
+  },
+  {
+    "id": "2015-GS1-14",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is bonded labour? Explain the constitutional safeguards against this practice."
+  },
+  {
+    "id": "2015-GS1-15",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Examine the factors that led to India's industrial deceleration in the 1960s."
+  },
+  {
+    "id": "2015-GS1-16",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Enumerate the effect of depreciation of the rupee on India's Balance of Payments (BoP)."
+  },
+  {
+    "id": "2015-GS1-17",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the initiatives of the Government of Karnataka to implement the recommendations of the Nanjundappa Committee."
+  },
+  {
+    "id": "2015-GS1-18",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the policy initiatives to strengthen the decentralised planning process in Karnataka."
+  },
+  {
+    "id": "2015-GS1-19",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Critically assess the prominent export items of Karnataka. What are the important measures taken by the Government of Karnataka to promote exports?"
+  },
+  {
+    "id": "2015-GS1-20",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the rural sanitation initiatives in Karnataka."
+  },
+  {
+    "id": "2015-GS1-21",
+    "year": 2015,
+    "paper": "GS-1",
+    "topic": "Data Interpretation & Quantitative",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Foreign exchange reserves of a country (in million US $) from 1991–92 to 1998–99: 1991–92: 2640, 1992–93: 3720, 1993–94: 2520, 1994–95: 3360, 1995–96: 3120, 1996–97: 4320, 1997–98: 5040, 1998–99: 3120. (a) What was the percentage increase in foreign exchange reserves in 1997–98 over 1993–94? (b) The foreign exchange reserves in 1996–97 were approximately what percent of the average foreign exchange reserves over the period under review (1991–92 to 1998–99)? (c) For which year is the percent increase in foreign exchange reserves over the previous year the highest?"
+  },
+  {
+    "id": "2021-GS1-01",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain Ashoka's concept of Dhamma."
+  },
+  {
+    "id": "2021-GS1-02",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the British Land Revenue System in Bengal."
+  },
+  {
+    "id": "2021-GS1-03",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "'Raja Ram Mohan Roy inaugurated the modern age of Indian history.' Discuss."
+  },
+  {
+    "id": "2021-GS1-04",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the cultural contributions of the Pallavas to the Nation."
+  },
+  {
+    "id": "2021-GS1-05",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "The Ancient Indians showed insatiable curiosity towards science and technology and their contribution to Astronomy is immense. Discuss."
+  },
+  {
+    "id": "2021-GS1-06",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "The Mughal Art and Architecture under Akbar was a happy synthesis of the Islamic and Hindu art traditions and elements. Discuss."
+  },
+  {
+    "id": "2021-GS1-07",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "History & Cultural Heritage",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "The part played by Karnataka in the 'Quit India Movement' was unique. Comment."
+  },
+  {
+    "id": "2021-GS1-08",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the deterministic theory of social change."
+  },
+  {
+    "id": "2021-GS1-09",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the different development programmes aimed at reconstruction of rural social life."
+  },
+  {
+    "id": "2021-GS1-10",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the concept of Sanskritization."
+  },
+  {
+    "id": "2021-GS1-11",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the factors that are responsible for the changing status of women."
+  },
+  {
+    "id": "2021-GS1-12",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Is the defective system of Indian education an indicator of youth unrest? Analyze."
+  },
+  {
+    "id": "2021-GS1-13",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Social Policy (Legislation) brings social change. Discuss."
+  },
+  {
+    "id": "2021-GS1-14",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Social & Political Perspectives",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is modernization? Explain the factors that are responsible for the process of modernization."
+  },
+  {
+    "id": "2021-GS1-15",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "How can the Digital India programme help farmers to improve farm productivity and income? What are the steps taken by the government in this regard?"
+  },
+  {
+    "id": "2021-GS1-16",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "How does 'PURA' help in rural economic development? Discuss."
+  },
+  {
+    "id": "2021-GS1-17",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the defects of the agriculture market in Karnataka."
+  },
+  {
+    "id": "2021-GS1-18",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the importance of socio-economic infrastructure in Karnataka."
+  },
+  {
+    "id": "2021-GS1-19",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "The nature of economic growth in India in recent times is often described as jobless growth. Do you agree with the view? Give arguments in favour of your answer."
+  },
+  {
+    "id": "2021-GS1-20",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Describe the importance of small scale industries in the Indian rural economy."
+  },
+  {
+    "id": "2021-GS1-21",
+    "year": 2021,
+    "paper": "GS-1",
+    "topic": "Indian & Karnataka Economy",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Green Revolution was aimed to achieve self-reliance in food production. Analyze."
+  },
+  {
+    "id": "2014-GS2-01",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Critically analyse the discretionary powers of the Governor."
+  },
+  {
+    "id": "2014-GS2-02",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "The Constitution of India provides a strong Central Government and weak States. Discuss."
+  },
+  {
+    "id": "2014-GS2-03",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the process of urbanization with special reference to India."
+  },
+  {
+    "id": "2014-GS2-04",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write the salient features of the urban fringe."
+  },
+  {
+    "id": "2014-GS2-05",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Summarize the factors influencing the distribution of ocean salinity."
+  },
+  {
+    "id": "2014-GS2-06",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Narrate the bases for human racial classification."
+  },
+  {
+    "id": "2014-GS2-07",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Elucidate the factors influencing the distribution of population."
+  },
+  {
+    "id": "2014-GS2-08",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the powers and functions of the Election Commission."
+  },
+  {
+    "id": "2014-GS2-09",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the socialistic principles of the Directive Principles of State Policy."
+  },
+  {
+    "id": "2014-GS2-10",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "'National Development Council is a super cabinet.' Examine."
+  },
+  {
+    "id": "2014-GS2-11",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Bring out the relationship between Ministers and Civil Services in administering the affairs of welfare states."
+  },
+  {
+    "id": "2014-GS2-12",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Briefly explain the different types of communication."
+  },
+  {
+    "id": "2014-GS2-13",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the significance of the planning process in decision making and evaluate the components of a plan."
+  },
+  {
+    "id": "2014-GS2-14",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Critically evaluate the problems associated with delegation of authority. Suggest guidelines for effective delegation."
+  },
+  {
+    "id": "2014-GS2-15",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "'Leadership is situational.' In the light of this statement, discuss the various theories of leadership in brief."
+  },
+  {
+    "id": "2014-GS2-16",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Give an analysis of soft reformative techniques of monitoring and evaluation in the field of Public Administration."
+  },
+  {
+    "id": "2014-GS2-17",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Have the welfare measures implemented by the Government of India from time to time reformed the condition of SC/ST and women practically?"
+  },
+  {
+    "id": "2014-GS2-18",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "'Bicameral legislation protects individual freedom against legislative despotism.' Discuss."
+  },
+  {
+    "id": "2014-GS2-19",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Distinguish between 'Formal and Informal Organisation'. What are the benefits and problems associated with Informal Organisation?"
+  },
+  {
+    "id": "2014-GS2-20",
+    "year": 2014,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the recent trends in industrial production in Karnataka."
+  },
+  {
+    "id": "2015-GS2-01",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain landforms produced due to fluvial erosion."
+  },
+  {
+    "id": "2015-GS2-02",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the broad racial groups of the world with suitable examples."
+  },
+  {
+    "id": "2015-GS2-03",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Give a geographical account on oilseeds of India."
+  },
+  {
+    "id": "2015-GS2-04",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the importance of hill area development and tribal area development in Regional Planning."
+  },
+  {
+    "id": "2015-GS2-05",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the trend and pattern of urbanization in Karnataka."
+  },
+  {
+    "id": "2015-GS2-06",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write critically on the shortage of electric power in Karnataka and the challenges to ensure its availability."
+  },
+  {
+    "id": "2015-GS2-07",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the major agroclimatic regions of Karnataka with their major crops."
+  },
+  {
+    "id": "2015-GS2-08",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the religious, cultural and educational rights provided under Indian Constitutional law."
+  },
+  {
+    "id": "2015-GS2-09",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "'The powers and functions of the Governor of Indian States resemble that of the President of the Union Government.' Comment."
+  },
+  {
+    "id": "2015-GS2-10",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the powers of the Parliament on State subjects."
+  },
+  {
+    "id": "2015-GS2-11",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the appointment, term, duties and powers of the Comptroller and Auditor-General of India."
+  },
+  {
+    "id": "2015-GS2-12",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "'The power of delegation by the Parliament and State Legislature to their executives are made with suitable restriction.' Discuss."
+  },
+  {
+    "id": "2015-GS2-13",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the effect of 42nd and 44th Amendments on the basic structure of the Indian Constitution. Explain the principles laid down in the Minerva Mills case by the Supreme Court of India."
+  },
+  {
+    "id": "2015-GS2-14",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Which are the welfare mechanisms implemented by the government in accordance with the Directive Principles of State Policy?"
+  },
+  {
+    "id": "2015-GS2-15",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Confirm the role of the Home Department in the maintenance of the law and order situation in the State."
+  },
+  {
+    "id": "2015-GS2-16",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the factors leading to the emergence of New Public Administration."
+  },
+  {
+    "id": "2015-GS2-17",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is the major criticism of Herzberg's two-factor theory of motivation? Do you think it makes a contribution to the better understanding of motivation in the workplace? Defend your answer."
+  },
+  {
+    "id": "2015-GS2-18",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Write a note on the Balwantrai Mehta Committee."
+  },
+  {
+    "id": "2015-GS2-19",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write short notes on the following: (a) Fishbone diagram (b) Pareto Chart (c) Performance appraisal."
+  },
+  {
+    "id": "2015-GS2-20",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Mention the Second Administrative Reforms Commission (ARC) recommendations."
+  },
+  {
+    "id": "2015-GS2-21",
+    "year": 2015,
+    "paper": "GS-2",
+    "topic": "International Relations",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Enumerate the achievements of the International Labour Organisation in promoting labour welfare in Asiatic countries during the last twenty years."
+  },
+  {
+    "id": "2021-GS2-01",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "'Human migration is continuous.' Elucidate the statement with different causes of migrations."
+  },
+  {
+    "id": "2021-GS2-02",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "List and explain the different types of tides and theories of origin of tides."
+  },
+  {
+    "id": "2021-GS2-03",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the distribution and production of bauxite in India."
+  },
+  {
+    "id": "2021-GS2-04",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain about land utilisation in Karnataka."
+  },
+  {
+    "id": "2021-GS2-05",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "List and explain the industrial regions of India."
+  },
+  {
+    "id": "2021-GS2-06",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Discuss the importance of the transportation system in Karnataka."
+  },
+  {
+    "id": "2021-GS2-07",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Geography",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Explain the mechanism of monsoons in India."
+  },
+  {
+    "id": "2021-GS2-08",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the concept of 'Public Interest Litigation' and discuss how it has helped in achieving social justice with the help of decided cases."
+  },
+  {
+    "id": "2021-GS2-09",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Examine the limitations in amending any part of the Constitution."
+  },
+  {
+    "id": "2021-GS2-10",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the scope of freedom of trade, commerce and intercourse under Article 301 of the Constitution of India."
+  },
+  {
+    "id": "2021-GS2-11",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the concept of Right to Privacy as a fundamental right in the light of the judgment of the Supreme Court in K.S. Puttaswamy vs. Union of India."
+  },
+  {
+    "id": "2021-GS2-12",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "'Rights and duties are closely related and cannot be separated from one another.' In the light of the above statement, discuss the importance of fundamental duties outlined in Part IVA of the Indian Constitution."
+  },
+  {
+    "id": "2021-GS2-13",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is the Preamble in the Indian Constitution? Discuss the golden goals that are outlined in the Preamble of the Indian Constitution."
+  },
+  {
+    "id": "2021-GS2-14",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Indian Polity & Constitution",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is a Money Bill? Explain the legislative procedure regarding an Ordinary Bill and a Money Bill."
+  },
+  {
+    "id": "2021-GS2-15",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "International Relations",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "'U.N. General Assembly is like a world Parliament.' Examine the powers and functions of the General Assembly of the United Nations Organization."
+  },
+  {
+    "id": "2021-GS2-16",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "International Relations",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Explain the role of India in achieving the aims and objectives of SAARC."
+  },
+  {
+    "id": "2021-GS2-17",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Discuss the core characteristics and features of New Public Management."
+  },
+  {
+    "id": "2021-GS2-18",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What are the differences between Administration and Management?"
+  },
+  {
+    "id": "2021-GS2-19",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Mention the role of central agencies in the maintenance of law and order."
+  },
+  {
+    "id": "2021-GS2-20",
+    "year": 2021,
+    "paper": "GS-2",
+    "topic": "Public Administration & Governance",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "'Responsive Administration is a key to Good Governance.' Do you agree with this? Elucidate. What are the chief components of Responsive Administration?"
+  },
+  {
+    "id": "2014-GS3-01",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Define global warming and explain its effects."
+  },
+  {
+    "id": "2014-GS3-02",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the precautionary measures to reduce CFCs in the environment."
+  },
+  {
+    "id": "2014-GS3-03",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the role of Civil Society in forest management and its sustainable development."
+  },
+  {
+    "id": "2014-GS3-04",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the importance of biodiversity hotspots and their development."
+  },
+  {
+    "id": "2014-GS3-05",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Describe the role of information technology on human health."
+  },
+  {
+    "id": "2014-GS3-06",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write a note on the sustainable development of water resources."
+  },
+  {
+    "id": "2014-GS3-07",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write a note on the five important National Parks in Karnataka and indicate their location in respective districts."
+  },
+  {
+    "id": "2014-GS3-08",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write a note on HIV/AIDS and its control measures."
+  },
+  {
+    "id": "2014-GS3-09",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Distinguish between polar and equatorial orbits of artificial satellites. Which of the above two orbits is suitable for (i) a geostationary satellite, and (ii) a satellite used for weather forecasting?"
+  },
+  {
+    "id": "2014-GS3-10",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Describe the role of fungi in medicine, agriculture, and industry."
+  },
+  {
+    "id": "2014-GS3-11",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the term recombinant DNA. Write a note on the applications of recombinant DNA technology (RDT)."
+  },
+  {
+    "id": "2014-GS3-12",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "What are renewable and non-renewable resources? How are they depleted and protected?"
+  },
+  {
+    "id": "2014-GS3-13",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "What is package technology or the Green Revolution? Enumerate whether this revolution has helped Indian agriculture after independence."
+  },
+  {
+    "id": "2014-GS3-14",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss in brief about the farmers' welfare programmes in India."
+  },
+  {
+    "id": "2014-GS3-15",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write about the development of sericulture practice in Karnataka."
+  },
+  {
+    "id": "2014-GS3-16",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss in detail about post-harvest technology and value addition in agricultural crops."
+  },
+  {
+    "id": "2014-GS3-17",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Describe Green House cultivation."
+  },
+  {
+    "id": "2014-GS3-18",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Write in detail about the National Watershed Development Program."
+  },
+  {
+    "id": "2014-GS3-19",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "Critically comment on the endangered species in the Western Ghats."
+  },
+  {
+    "id": "2014-GS3-20",
+    "year": 2014,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12.5,
+    "words": 150,
+    "pages": 2,
+    "question": "What is the Red List? Why is it important to notify the list?"
+  },
+  {
+    "id": "2015-GS3-01",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What are the types of Government interactions in e-Governance in India?"
+  },
+  {
+    "id": "2015-GS3-02",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is the INSAT programme? Explain the different satellites launched under the INSAT programme."
+  },
+  {
+    "id": "2015-GS3-03",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write a note about the Jawaharlal Nehru National Solar Mission (JNNSM) and its objectives. What are the action plans taken by the Government of India to reach its objectives? Give the details of the solar energy scenario of Karnataka."
+  },
+  {
+    "id": "2015-GS3-04",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is bioremediation? Explain the different biotechnological methods and approaches for the control of pollution in the environment."
+  },
+  {
+    "id": "2015-GS3-05",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Bring out various issues involved in the supply of drinking water in India. Add a note on drinking water quality standards."
+  },
+  {
+    "id": "2015-GS3-06",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is the difference between gender equity and gender equality? Why is it important to take gender concerns into account in programme design and implementation?"
+  },
+  {
+    "id": "2015-GS3-07",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What are the differences between first, second, and third generations of biofuels? Why are first and second generation biofuels seen as a threat to food security? How do third generation biofuels manage to address those problems?"
+  },
+  {
+    "id": "2015-GS3-08",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What are microorganisms and how are they classified? Give a detailed note on harmful and useful aspects of microorganisms."
+  },
+  {
+    "id": "2015-GS3-09",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Explain the difference between vermicompost and vermiculture. What are the limitations of upgrading vermiculture in India?"
+  },
+  {
+    "id": "2015-GS3-10",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What is sericulture? Write a brief note about different silkworms reared in India, nature of cocoons, geographical distribution, and their host plants."
+  },
+  {
+    "id": "2015-GS3-11",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What are Genetically Engineered (GE) crops? What are the goals of Genetic Engineering (GE)? How are biotech crops and foods assured for safety?"
+  },
+  {
+    "id": "2015-GS3-12",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "(a) List out the important economic characteristics of sheep breeds of Karnataka. (b) What are the advantages of stall-fed goat farming?"
+  },
+  {
+    "id": "2015-GS3-13",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write a note about the Karnataka Agricultural Price Commission."
+  },
+  {
+    "id": "2015-GS3-14",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "On World Tuberculosis Day, 24th March 2016, Bedaquiline—a new drug for Drug-Resistant TB—was launched in India as part of the national programme. Discuss."
+  },
+  {
+    "id": "2015-GS3-15",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Compare and contrast National Parks and Wildlife Sanctuaries. List any five important National Parks and Wildlife Sanctuaries of India. Briefly explain the salient features of the Wildlife (Protection) Act, 1972."
+  },
+  {
+    "id": "2015-GS3-16",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Define rainwater harvesting. Why does rainwater need to be harvested? Explain the basic components of a rainwater harvesting system. List some traditional methods of rainwater harvesting."
+  },
+  {
+    "id": "2015-GS3-17",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Write about the causes of the loss of biodiversity. Write about the International Red Data Book and give an account of the categories of threatened species."
+  },
+  {
+    "id": "2015-GS3-18",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "What are the characteristics and types of solid waste? Write a critical note on the problem of solid waste management keeping Bengaluru metropolitan city in view."
+  },
+  {
+    "id": "2015-GS3-19",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "Discuss the possible ecological impacts of the river linking project in India."
+  },
+  {
+    "id": "2015-GS3-20",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 12,
+    "words": 200,
+    "pages": 2,
+    "question": "With suitable examples, describe human perturbation to the global carbon cycle."
+  },
+  {
+    "id": "2015-GS3-21",
+    "year": 2015,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the difference between chlorofluorocarbon (CFC) and hydrofluorocarbon (HFC), and the significance of the Kigali Agreement."
+  },
+  {
+    "id": "2021-GS3-01",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the role of Science and Technology to help farmers in boosting their productivity and income."
+  },
+  {
+    "id": "2021-GS3-02",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Discuss the impact of big data in businesses."
+  },
+  {
+    "id": "2021-GS3-03",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is Digital Divide? Discuss the causes and impacts of the digital divide."
+  },
+  {
+    "id": "2021-GS3-04",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Write about RailWire Wi-Fi and RailTel. Explain the significance of RailWire Wi-Fi."
+  },
+  {
+    "id": "2021-GS3-05",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Briefly explain the measures and remedies taken by the government to control pollution."
+  },
+  {
+    "id": "2021-GS3-06",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the major drivers for development and deployment of new and renewable energy in India."
+  },
+  {
+    "id": "2021-GS3-07",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is a disaster? Critically explain the causes and consequences of natural and manmade disasters."
+  },
+  {
+    "id": "2021-GS3-08",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "What are vaccines? Explain the advantages and disadvantages of DNA vaccines."
+  },
+  {
+    "id": "2021-GS3-09",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What is the Blue Revolution? Discuss its features and outcome in enhancement of food production."
+  },
+  {
+    "id": "2021-GS3-10",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Critically evaluate the role of the Karnataka Milk Federation (KMF) in strengthening the rural economy in Karnataka."
+  },
+  {
+    "id": "2021-GS3-11",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Briefly explain the importance of agriculture in the Indian Economy and mention the scope of agriculture in India."
+  },
+  {
+    "id": "2021-GS3-12",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Mention the methods of agricultural price stabilisation. Briefly describe the price policies in India to stabilise agricultural prices with their objectives and illustrate the current method of calculation of Minimum Support Price (MSP) by CACP."
+  },
+  {
+    "id": "2021-GS3-13",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "What is a watershed? Highlight the importance of watersheds in conserving natural resources."
+  },
+  {
+    "id": "2021-GS3-14",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Agriculture & Allied Sectors",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Differentiate between manures and fertilisers with suitable examples and briefly describe the classification of nitrogenous fertilisers based on the form of nitrogen present in N-fertilisers."
+  },
+  {
+    "id": "2021-GS3-15",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain the conventional methods of municipal waste water treatment. Add a note on the uses of treated waste water."
+  },
+  {
+    "id": "2021-GS3-16",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Explain waste-based energy. Give an account of recently developed biomass-based energy technology for sustainable development."
+  },
+  {
+    "id": "2021-GS3-17",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "What are primary and secondary air pollutants? Explain the human health problems caused by air pollution. Add a note on air pollution in New Delhi."
+  },
+  {
+    "id": "2021-GS3-18",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Define Biological Oxygen Demand (BOD) and write its importance."
+  },
+  {
+    "id": "2021-GS3-19",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "Define keystone species. Discuss the importance of keystone species in conservation biology."
+  },
+  {
+    "id": "2021-GS3-20",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Science & Technology",
+    "marks": 10,
+    "words": 150,
+    "pages": 2,
+    "question": "What are Intellectual Property Rights (IPRs)? Discuss IPRs and their implications on forestry and allied sectors in India with suitable illustrations."
+  },
+  {
+    "id": "2021-GS3-21",
+    "year": 2021,
+    "paper": "GS-3",
+    "topic": "Environment & Ecology",
+    "marks": 15,
+    "words": 250,
+    "pages": 3,
+    "question": "Describe the role of NGOs in JFM with special reference to biodiversity conservation. Justify with suitable examples."
+  }
+]
