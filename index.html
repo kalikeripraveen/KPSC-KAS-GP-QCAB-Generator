@@ -78,25 +78,33 @@
 
       .qcab-body {
         flex: 1;
-        display: flex;
+        display: grid;
+        grid-template-columns: 22mm 1fr 22mm;
+        width: 100%;
       }
       .margin-col {
-        width: 24mm;
         border-right: 1px solid #000;
         display: flex;
         align-items: center;
         justify-content: center;
-        writing-mode: vertical-rl;
-        transform: rotate(180deg);
-        font-size: 8.5pt;
-        color: #555;
-        letter-spacing: 0.5px;
+        overflow: hidden;
       }
       .margin-col.right {
         border-right: none;
         border-left: 1px solid #000;
       }
-      .write-area { flex: 1; }
+      .margin-text {
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+        font-size: 8.5pt;
+        color: #555;
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+      }
+      .write-area {
+        width: 100%;
+        height: 100%;
+      }
 
       .qcab-footer {
         border-top: 1px solid #000;
@@ -250,9 +258,9 @@
           page.innerHTML = `
             ${headerHtml}
             <div class="qcab-body">
-              <div class="margin-col">Candidates must not write on this margin</div>
+              <div class="margin-col"><span class="margin-text">Candidates must not write on this margin</span></div>
               <div class="write-area" style="${ruledBg}"></div>
-              <div class="margin-col right">Candidates must not write on this margin</div>
+              <div class="margin-col right"><span class="margin-text">Candidates must not write on this margin</span></div>
             </div>
             <div class="qcab-footer">
               <span>KPSC Mains Practice QCAB</span>
