@@ -3,282 +3,431 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KPSC Mains PYQ QCAB Generator</title>
+  <title>KPSC Mains QCAB Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     :root {
       --primary: #1e3a8a;
+      --primary-hover: #1e40af;
       --border: #cbd5e1;
-      --bg: #f8fafc;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
     }
 
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: #0f172a; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
 
-    /* --- Screen UI --- */
-    .app-container { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .container { max-width: 1080px; margin: 24px auto; padding: 0 16px 40px; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 20px;
+    }
     header h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+    header p { margin: 2px 0 0; font-size: 0.9rem; color: var(--muted); }
 
-    .controls {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 12px; background: #fff; padding: 16px; border-radius: 8px;
-      border: 1px solid var(--border); margin-bottom: 16px;
+    .btn {
+      padding: 9px 16px; border-radius: 6px; border: 1px solid var(--border);
+      font-size: 0.92rem; font-weight: 600; cursor: pointer; background: var(--card); color: var(--text);
     }
-    select, button {
-      padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.95rem;
-    }
-    button.primary {
-      background: var(--primary); color: #fff; border: none; cursor: pointer; font-weight: 600;
-    }
-    button.primary:hover { opacity: 0.92; }
-    button.secondary { background: #fff; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { color: #b91c1c; border-color: #fecaca; background: #fef2f2; padding: 4px 10px; font-size: 0.8rem; }
 
-    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .question-list { display: flex; flex-direction: column; gap: 10px; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .panel-title { font-size: 0.95rem; font-weight: 700; margin: 0 0 12px; color: var(--primary); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+    input[type="text"], input[type="number"], select, textarea {
+      padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.92rem; color: var(--text);
+    }
+    textarea { resize: vertical; min-height: 70px; }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--muted);
+    }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .badge {
+      background: #dbeafe; color: var(--primary); padding: 4px 10px;
+      border-radius: 999px; font-size: 0.82rem; font-weight: 700;
+    }
+
+    .question-list { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow-y: auto; padding-right: 4px; }
     .q-card {
-      background: #fff; border: 1px solid var(--border); border-radius: 8px;
-      padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start;
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; cursor: pointer;
     }
-    .q-meta { font-size: 0.8rem; color: #475569; margin-bottom: 4px; font-weight: 600; }
+    .q-card:hover { border-color: #93c5fd; }
+    .q-meta { font-size: 0.78rem; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
+    .q-text { font-size: 0.93rem; }
 
-    /* --- Print / QCAB Layout (Hidden on Screen) --- */
-    #print-area { display: none; }
-
-    @media print {
-      @page { size: A4 portrait; margin: 10mm; }
-      body { background: #fff; }
-      .app-container { display: none !important; }
-      #print-area { display: block !important; }
-
-      .qcab-page {
-        width: 190mm;
-        height: 277mm;
-        border: 1.5px solid #000;
-        display: flex;
-        flex-direction: column;
-        page-break-after: always;
-        position: relative;
-      }
-
-      .qcab-header {
-        border-bottom: 1.5px solid #000;
-        padding: 8px 12px;
-        font-size: 11pt;
-        font-weight: 600;
-        line-height: 1.4;
-      }
-      .qcab-header .meta {
-        font-size: 9pt;
-        font-weight: 400;
-        color: #333;
-        margin-top: 4px;
-        display: flex;
-        justify-content: space-between;
-      }
-
-      .qcab-body {
-        flex: 1;
-        position: relative;
-        width: 100%;
-      }
-      .margin-col {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: 22mm;
-      }
-      .margin-col.left {
-        left: 0;
-        border-right: 1px solid #000;
-      }
-      .margin-col.right {
-        right: 0;
-        border-left: 1px solid #000;
-      }
-      .margin-text {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%) rotate(-90deg);
-        white-space: nowrap;
-        font-size: 8.5pt;
-        color: #555;
-        letter-spacing: 0.5px;
-      }
-      .write-area {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 22mm;
-        right: 22mm;
-      }
-
-      .qcab-footer {
-        border-top: 1px solid #000;
-        padding: 4px 10px;
-        font-size: 8.5pt;
-        display: flex;
-        justify-content: space-between;
-      }
-    }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
-
-  <div class="app-container">
+  <div class="container">
     <header>
-      <h1>KPSC Mains PYQ QCAB Generator</h1>
-      <button class="primary" onclick="generateQCAB()">Generate QCAB PDF</button>
+      <div>
+        <h1>KPSC Mains QCAB Generator</h1>
+        <p>Generate print-ready A4 Question-Cum-Answer Booklets from PYQs or custom questions</p>
+      </div>
+      <button class="btn btn-primary" onclick="downloadPDF()">Download QCAB PDF</button>
     </header>
 
-    <div class="controls">
-      <select id="filter-paper"><option value="ALL">All Papers</option></select>
-      <select id="filter-year"><option value="ALL">All Years</option></select>
-      <select id="filter-topic"><option value="ALL">All Topics</option></select>
-      <select id="line-style">
-        <option value="blank">Blank Writing Space (Exam Style)</option>
-        <option value="ruled">Ruled Lines</option>
-      </select>
-    </div>
-
-    <div class="toolbar">
-      <div>
-        <button class="secondary" onclick="toggleAll(true)">Select All Filtered</button>
-        <button class="secondary" onclick="toggleAll(false)">Clear Selection</button>
+    <!-- Booklet Settings -->
+    <div class="panel">
+      <div class="panel-title">Booklet Settings</div>
+      <div class="grid">
+        <label class="field">
+          Booklet Title
+          <input type="text" id="booklet-title" value="KPSC KAS Mains Practice Booklet" />
+        </label>
+        <label class="field">
+          Page Style
+          <select id="page-style">
+            <option value="blank">Blank (Exam Style)</option>
+            <option value="ruled">Ruled Lines (8mm)</option>
+          </select>
+        </label>
+        <label class="field">
+          Cover Page
+          <select id="include-cover">
+            <option value="yes">Include Cover Page</option>
+            <option value="no">No Cover Page</option>
+          </select>
+        </label>
+        <label class="field">
+          Margin Text
+          <input type="text" id="margin-text" value="Candidates must not write on this margin" />
+        </label>
       </div>
-      <span id="selected-count">0 questions selected</span>
     </div>
 
-    <div id="question-list" class="question-list">Loading questions...</div>
+    <!-- Mode Tabs -->
+    <div class="tabs">
+      <button class="tab active" id="tab-pyq" onclick="switchTab('pyq')">KPSC PYQ Bank</button>
+      <button class="tab" id="tab-custom" onclick="switchTab('custom')">Custom Questions</button>
+    </div>
+
+    <!-- PYQ Bank Section -->
+    <div id="section-pyq" class="panel">
+      <div class="grid" style="margin-bottom: 14px;">
+        <label class="field">Paper <select id="filter-paper"><option value="ALL">All Papers</option></select></label>
+        <label class="field">Year <select id="filter-year"><option value="ALL">All Years</option></select></label>
+        <label class="field">Topic <select id="filter-topic"><option value="ALL">All Topics</option></select></label>
+        <label class="field">Search <input type="text" id="filter-search" placeholder="Keyword..." oninput="renderPYQList()" /></label>
+      </div>
+
+      <div class="toolbar">
+        <div style="display:flex; gap:8px;">
+          <button class="btn" onclick="toggleAllFiltered(true)">Select Filtered</button>
+          <button class="btn" onclick="toggleAllFiltered(false)">Clear Selection</button>
+        </div>
+        <span class="badge" id="pyq-count">0 PYQs selected</span>
+      </div>
+
+      <div id="pyq-list" class="question-list">Loading questions...</div>
+    </div>
+
+    <!-- Custom Questions Section -->
+    <div id="section-custom" class="panel hidden">
+      <div class="panel-title">Add a Custom Question</div>
+      <div class="grid" style="margin-bottom: 10px;">
+        <label class="field">Marks <input type="number" id="c-marks" value="10" step="0.5" /></label>
+        <label class="field">Word Limit <input type="number" id="c-words" value="150" /></label>
+        <label class="field">Pages <input type="number" id="c-pages" value="2" min="1" max="6" /></label>
+      </div>
+      <label class="field" style="margin-bottom: 10px;">
+        Question Text
+        <textarea id="c-text" placeholder="Type or paste your question here..."></textarea>
+      </label>
+      <button class="btn btn-primary" onclick="addCustomQuestion()">+ Add Question</button>
+
+      <div id="custom-list" class="question-list" style="margin-top: 16px;"></div>
+    </div>
   </div>
 
-  <!-- Hidden container populated for A4 PDF printing -->
-  <div id="print-area"></div>
-
   <script>
-    let allQuestions = [];
-    const selectedIds = new Set();
+    let pyqQuestions = [];
+    let customQuestions = [];
+    const selectedPyqIds = new Set();
 
     async function init() {
-      const res = await fetch('./questions.json');
-      allQuestions = await res.json();
-      populateFilters();
-      renderList();
+      try {
+        const res = await fetch('./questions.json');
+        pyqQuestions = await res.json();
+        populateFilters();
+        renderPYQList();
+      } catch (err) {
+        document.getElementById('pyq-list').textContent = 'Could not load questions.json. Make sure it exists in the root folder.';
+      }
+    }
+
+    function switchTab(mode) {
+      document.getElementById('tab-pyq').classList.toggle('active', mode === 'pyq');
+      document.getElementById('tab-custom').classList.toggle('active', mode === 'custom');
+      document.getElementById('section-pyq').classList.toggle('hidden', mode !== 'pyq');
+      document.getElementById('section-custom').classList.toggle('hidden', mode !== 'custom');
     }
 
     function populateFilters() {
       const fill = (id, key) => {
-        const select = document.getElementById(id);
-        const values = [...new Set(allQuestions.map(q => q[key]))].sort();
-        values.forEach(v => {
+        const sel = document.getElementById(id);
+        const vals = [...new Set(pyqQuestions.map(q => q[key]))].sort();
+        vals.forEach(v => {
           const opt = document.createElement('option');
           opt.value = v;
           opt.textContent = v;
-          select.appendChild(opt);
+          sel.appendChild(opt);
         });
-        select.addEventListener('change', renderList);
+        sel.addEventListener('change', renderPYQList);
       };
       fill('filter-paper', 'paper');
       fill('filter-year', 'year');
       fill('filter-topic', 'topic');
     }
 
-    function getFiltered() {
+    function getFilteredPYQs() {
       const paper = document.getElementById('filter-paper').value;
       const year = document.getElementById('filter-year').value;
       const topic = document.getElementById('filter-topic').value;
-      return allQuestions.filter(q =>
+      const term = document.getElementById('filter-search').value.trim().toLowerCase();
+      return pyqQuestions.filter(q =>
         (paper === 'ALL' || q.paper === paper) &&
         (year === 'ALL' || String(q.year) === year) &&
-        (topic === 'ALL' || q.topic === topic)
+        (topic === 'ALL' || q.topic === topic) &&
+        (!term || q.question.toLowerCase().includes(term) || q.topic.toLowerCase().includes(term))
       );
     }
 
-    function renderList() {
-      const container = document.getElementById('question-list');
-      const filtered = getFiltered();
-      container.innerHTML = '';
-
+    function renderPYQList() {
+      const list = document.getElementById('pyq-list');
+      const filtered = getFilteredPYQs();
+      list.innerHTML = '';
       filtered.forEach(q => {
-        const card = document.createElement('label');
-        card.className = 'q-card';
-        const checked = selectedIds.has(q.id) ? 'checked' : '';
-        card.innerHTML = `
-          <input type="checkbox" ${checked} onchange="toggleOne('${q.id}', this.checked)" />
+        const label = document.createElement('label');
+        label.className = 'q-card';
+        const checked = selectedPyqIds.has(q.id) ? 'checked' : '';
+        label.innerHTML = `
+          <input type="checkbox" ${checked} onchange="togglePyq('${q.id}', this.checked)" />
           <div>
-            <div class="q-meta">${q.paper} | ${q.year} | ${q.topic} | ${q.marks} Marks (${q.words} words, ${q.pages} pages)</div>
-            <div>${q.question}</div>
+            <div class="q-meta">${q.paper} • ${q.year} • ${q.topic} • ${q.marks} Marks (${q.words} words, ${q.pages} pages)</div>
+            <div class="q-text">${q.question}</div>
           </div>
         `;
-        container.appendChild(card);
+        list.appendChild(label);
       });
-      updateCount();
+      document.getElementById('pyq-count').textContent = `${selectedPyqIds.size} PYQs selected`;
     }
 
-    function toggleOne(id, isChecked) {
-      isChecked ? selectedIds.add(id) : selectedIds.delete(id);
-      updateCount();
+    function togglePyq(id, checked) {
+      checked ? selectedPyqIds.add(id) : selectedPyqIds.delete(id);
+      document.getElementById('pyq-count').textContent = `${selectedPyqIds.size} PYQs selected`;
     }
 
-    function toggleAll(state) {
-      getFiltered().forEach(q => state ? selectedIds.add(q.id) : selectedIds.delete(q.id));
-      renderList();
+    function toggleAllFiltered(state) {
+      getFilteredPYQs().forEach(q => state ? selectedPyqIds.add(q.id) : selectedPyqIds.delete(q.id));
+      renderPYQList();
     }
 
-    function updateCount() {
-      document.getElementById('selected-count').textContent = `${selectedIds.size} questions selected`;
+    function addCustomQuestion() {
+      const text = document.getElementById('c-text').value.trim();
+      if (!text) return alert('Enter a question first.');
+      customQuestions.push({
+        id: 'CUSTOM-' + Date.now(),
+        paper: 'Custom',
+        year: new Date().getFullYear(),
+        topic: 'Practice',
+        marks: parseFloat(document.getElementById('c-marks').value) || 10,
+        words: parseInt(document.getElementById('c-words').value) || 150,
+        pages: parseInt(document.getElementById('c-pages').value) || 2,
+        question: text
+      });
+      document.getElementById('c-text').value = '';
+      renderCustomList();
     }
 
-    function generateQCAB() {
-      const chosen = allQuestions.filter(q => selectedIds.has(q.id));
-      if (!chosen.length) return alert('Select at least one question first.');
+    function removeCustom(idx) {
+      customQuestions.splice(idx, 1);
+      renderCustomList();
+    }
 
-      const isRuled = document.getElementById('line-style').value === 'ruled';
-      const ruledBg = isRuled
-        ? 'background: repeating-linear-gradient(to bottom, transparent, transparent 29px, #cbd5e1 30px);'
-        : '';
+    function renderCustomList() {
+      const list = document.getElementById('custom-list');
+      list.innerHTML = '';
+      customQuestions.forEach((q, i) => {
+        const div = document.createElement('div');
+        div.className = 'q-card';
+        div.style.justifyContent = 'space-between';
+        div.innerHTML = `
+          <div>
+            <div class="q-meta">Custom Q${i + 1} • ${q.marks} Marks • ${q.words} words • ${q.pages} pages</div>
+            <div class="q-text">${q.question}</div>
+          </div>
+          <button class="btn btn-danger" onclick="removeCustom(${i})">Remove</button>
+        `;
+        list.appendChild(div);
+      });
+    }
 
-      const printArea = document.getElementById('print-area');
-      printArea.innerHTML = '';
+    function downloadPDF() {
+      const chosen = [
+        ...pyqQuestions.filter(q => selectedPyqIds.has(q.id)),
+        ...customQuestions
+      ];
+      if (!chosen.length) return alert('Select at least one PYQ or add a custom question first.');
 
-      let pageNumber = 1;
-      chosen.forEach((q, idx) => {
-        for (let p = 1; p <= q.pages; p++) {
-          const page = document.createElement('div');
-          page.className = 'qcab-page';
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
-          const headerHtml = p === 1
-            ? `<div class="qcab-header">
-                 <div>Q${idx + 1}. ${q.question}</div>
-                 <div class="meta">
-                   <span>KPSC ${q.paper} (${q.year}) - ${q.topic}</span>
-                   <span>${q.marks} Marks | ${q.words} Words</span>
-                 </div>
-               </div>`
-            : `<div class="qcab-header">
-                 <div class="meta">
-                   <span>Q${idx + 1} (Continued)</span>
-                   <span>KPSC ${q.paper} (${q.year})</span>
-                 </div>
-               </div>`;
+      const title = document.getElementById('booklet-title').value.trim() || 'KPSC Mains Practice Booklet';
+      const isRuled = document.getElementById('page-style').value === 'ruled';
+      const includeCover = document.getElementById('include-cover').value === 'yes';
+      const marginText = document.getElementById('margin-text').value.trim() || 'Candidates must not write on this margin';
 
-          page.innerHTML = `
-            ${headerHtml}
-            <div class="qcab-body">
-              <div class="margin-col left"><span class="margin-text">Candidates must not write on this margin</span></div>
-              <div class="write-area" style="${ruledBg}"></div>
-              <div class="margin-col right"><span class="margin-text">Candidates must not write on this margin</span></div>
-            </div>
-            <div class="qcab-footer">
-              <span>KPSC Mains Practice QCAB</span>
-              <span>Page ${pageNumber++}</span>
-            </div>
-          `;
-          printArea.appendChild(page);
+      const pageW = 210, pageH = 297;
+      const pad = 10; // outer border margin
+      const boxW = pageW - pad * 2; // 190mm
+      const boxH = pageH - pad * 2; // 277mm
+      const sideM = 22; // left & right margin column width
+
+      let isFirstPage = true;
+      let pageNo = 1;
+
+      // Optional Cover Page
+      if (includeCover) {
+        isFirstPage = false;
+        doc.setLineWidth(0.5);
+        doc.rect(pad, pad, boxW, boxH);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(18);
+        doc.text(title.toUpperCase(), pageW / 2, 42, { align: 'center' });
+
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'normal');
+        const totalMarks = chosen.reduce((sum, q) => sum + Number(q.marks || 0), 0);
+        const totalPages = chosen.reduce((sum, q) => sum + Number(q.pages || 2), 0);
+        doc.text(`Total Questions: ${chosen.length}   |   Total Marks: ${totalMarks}   |   Writing Pages: ${totalPages}`, pageW / 2, 54, { align: 'center' });
+
+        doc.line(pad + 15, 64, pageW - pad - 15, 64);
+
+        // Candidate Info Box
+        doc.rect(pad + 20, 80, boxW - 40, 48);
+        doc.setFontSize(11);
+        doc.text('Name: ______________________________________________', pad + 28, 94);
+        doc.text('Date:  ______________________   Time Taken: ___________', pad + 28, 108);
+        doc.text('Marks Obtained: _____________ / ' + totalMarks, pad + 28, 122);
+
+        // Instructions
+        doc.setFont('helvetica', 'bold');
+        doc.text('INSTRUCTIONS', pad + 20, 148);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        const rules = [
+          '1. Adhere strictly to the word limit and space provided for each question.',
+          '2. Do not write anything in the left or right margins.',
+          '3. Strike off any blank page or portion of a page left unused.'
+        ];
+        rules.forEach((r, idx) => doc.text(r, pad + 20, 158 + idx * 8));
+      }
+
+      // Generate Question Pages
+      chosen.forEach((q, qIdx) => {
+        const totalP = Number(q.pages) || 2;
+        for (let p = 1; p <= totalP; p++) {
+          if (!isFirstPage) doc.addPage();
+          isFirstPage = false;
+
+          // Outer Border
+          doc.setDrawColor(0);
+          doc.setLineWidth(0.4);
+          doc.rect(pad, pad, boxW, boxH);
+
+          // Header
+          let headerBottom = pad + 14;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10.5);
+
+          if (p === 1) {
+            const qText = `Q${qIdx + 1}. ${q.question}`;
+            const lines = doc.splitTextToSize(qText, boxW - 8);
+            doc.text(lines, pad + 4, pad + 7);
+            const textEndY = pad + 7 + lines.length * 4.8;
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(70);
+            doc.text(`KPSC ${q.paper} (${q.year}) - ${q.topic}`, pad + 4, textEndY + 2);
+            doc.text(`${q.marks} Marks | ${q.words} Words`, pageW - pad - 4, textEndY + 2, { align: 'right' });
+            doc.setTextColor(0);
+            headerBottom = textEndY + 5;
+          } else {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.setTextColor(70);
+            doc.text(`Q${qIdx + 1} (Continued)`, pad + 4, pad + 7);
+            doc.text(`KPSC ${q.paper} (${q.year})`, pageW - pad - 4, pad + 7, { align: 'right' });
+            doc.setTextColor(0);
+            headerBottom = pad + 10;
+          }
+
+          // Header & Footer Dividers
+          const footerTop = pageH - pad - 8;
+          doc.setLineWidth(0.35);
+          doc.line(pad, headerBottom, pageW - pad, headerBottom);
+          doc.line(pad, footerTop, pageW - pad, footerTop);
+
+          // Left & Right Margin Lines
+          const leftLineX = pad + sideM;
+          const rightLineX = pageW - pad - sideM;
+          doc.setLineWidth(0.25);
+          doc.line(leftLineX, headerBottom, leftLineX, footerTop);
+          doc.line(rightLineX, headerBottom, rightLineX, footerTop);
+
+          // Rotated Margin Text (Locked inside Left & Right Margins)
+          const midY = headerBottom + (footerTop - headerBottom) / 2;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(110);
+          doc.text(marginText, pad + sideM / 2 + 1, midY, { angle: 90, align: 'center' });
+          doc.text(marginText, rightLineX + sideM / 2 + 1, midY, { angle: 90, align: 'center' });
+          doc.setTextColor(0);
+
+          // Optional Ruled Lines
+          if (isRuled) {
+            doc.setDrawColor(200);
+            doc.setLineWidth(0.15);
+            for (let y = headerBottom + 9; y < footerTop - 3; y += 8) {
+              doc.line(leftLineX + 1, y, rightLineX - 1, y);
+            }
+            doc.setDrawColor(0);
+          }
+
+          // Footer
+          doc.setFontSize(8.5);
+          doc.setTextColor(80);
+          doc.text(title, pad + 4, footerTop + 5.5);
+          doc.text(`Page ${pageNo++}`, pageW - pad - 4, footerTop + 5.5, { align: 'right' });
+          doc.setTextColor(0);
         }
       });
 
-      window.print();
+      const fileName = title.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '.pdf';
+      doc.save(fileName);
     }
 
     init();
