@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KPSC Mains PYQ QCAB Generator</title>
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --border: #cbd5e1;
+      --bg: #f8fafc;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #0f172a; }
+
+    /* --- Screen UI --- */
+    .app-container { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+
+    .controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px; background: #fff; padding: 16px; border-radius: 8px;
+      border: 1px solid var(--border); margin-bottom: 16px;
+    }
+    select, button {
+      padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.95rem;
+    }
+    button.primary {
+      background: var(--primary); color: #fff; border: none; cursor: pointer; font-weight: 600;
+    }
+    button.primary:hover { opacity: 0.92; }
+    button.secondary { background: #fff; cursor: pointer; }
+
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .question-list { display: flex; flex-direction: column; gap: 10px; }
+    .q-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start;
+    }
+    .q-meta { font-size: 0.8rem; color: #475569; margin-bottom: 4px; font-weight: 600; }
+
+    /* --- Print / QCAB Layout (Hidden on Screen) --- */
+    #print-area { display: none; }
+
+    @media print {
+      @page { size: A4 portrait; margin: 10mm; }
+      body { background: #fff; }
+      .app-container { display: none !important; }
+      #print-area { display: block !important; }
+
+      .qcab-page {
+        width: 190mm;
+        height: 277mm;
+        border: 1.5px solid #000;
+        display: flex;
+        flex-direction: column;
+        page-break-after: always;
+        position: relative;
+      }
+
+      .qcab-header {
+        border-bottom: 1.5px solid #000;
+        padding: 8px 12px;
+        font-size: 11pt;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .qcab-header .meta {
+        font-size: 9pt;
+        font-weight: 400;
+        color: #333;
+        margin-top: 4px;
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .qcab-body {
+        flex: 1;
+        display: flex;
+      }
+      .margin-col {
+        width: 24mm;
+        border-right: 1px solid #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+        font-size: 8.5pt;
+        color: #555;
+        letter-spacing: 0.5px;
+      }
+      .margin-col.right {
+        border-right: none;
+        border-left: 1px solid #000;
+      }
+      .write-area { flex: 1; }
+
+      .qcab-footer {
+        border-top: 1px solid #000;
+        padding: 4px 10px;
+        font-size: 8.5pt;
+        display: flex;
+        justify-content: space-between;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <header>
+      <h1>KPSC Mains PYQ QCAB Generator</h1>
+      <button class="primary" onclick="generateQCAB()">Generate QCAB PDF</button>
+    </header>
+
+    <div class="controls">
+      <select id="filter-paper"><option value="ALL">All Papers</option></select>
+      <select id="filter-year"><option value="ALL">All Years</option></select>
+      <select id="filter-topic"><option value="ALL">All Topics</option></select>
+      <select id="line-style">
+        <option value="blank">Blank Writing Space (Exam Style)</option>
+        <option value="ruled">Ruled Lines</option>
+      </select>
+    </div>
+
+    <div class="toolbar">
+      <div>
+        <button class="secondary" onclick="toggleAll(true)">Select All Filtered</button>
+        <button class="secondary" onclick="toggleAll(false)">Clear Selection</button>
+      </div>
+      <span id="selected-count">0 questions selected</span>
+    </div>
+
+    <div id="question-list" class="question-list">Loading questions...</div>
+  </div>
+
+  <!-- Hidden container populated for A4 PDF printing -->
+  <div id="print-area"></div>
+
+  <script>
+    let allQuestions = [];
+    const selectedIds = new Set();
+
+    async function init() {
+      const res = await fetch('./questions.json');
+      allQuestions = await res.json();
+      populateFilters();
+      renderList();
+    }
+
+    function populateFilters() {
+      const fill = (id, key) => {
+        const select = document.getElementById(id);
+        const values = [...new Set(allQuestions.map(q => q[key]))].sort();
+        values.forEach(v => {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = v;
+          select.appendChild(opt);
+        });
+        select.addEventListener('change', renderList);
+      };
+      fill('filter-paper', 'paper');
+      fill('filter-year', 'year');
+      fill('filter-topic', 'topic');
+    }
+
+    function getFiltered() {
+      const paper = document.getElementById('filter-paper').value;
+      const year = document.getElementById('filter-year').value;
+      const topic = document.getElementById('filter-topic').value;
+      return allQuestions.filter(q =>
+        (paper === 'ALL' || q.paper === paper) &&
+        (year === 'ALL' || String(q.year) === year) &&
+        (topic === 'ALL' || q.topic === topic)
+      );
+    }
+
+    function renderList() {
+      const container = document.getElementById('question-list');
+      const filtered = getFiltered();
+      container.innerHTML = '';
+
+      filtered.forEach(q => {
+        const card = document.createElement('label');
+        card.className = 'q-card';
+        const checked = selectedIds.has(q.id) ? 'checked' : '';
+        card.innerHTML = `
+          <input type="checkbox" ${checked} onchange="toggleOne('${q.id}', this.checked)" />
+          <div>
+            <div class="q-meta">${q.paper} | ${q.year} | ${q.topic} | ${q.marks} Marks (${q.words} words, ${q.pages} pages)</div>
+            <div>${q.question}</div>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+      updateCount();
+    }
+
+    function toggleOne(id, isChecked) {
+      isChecked ? selectedIds.add(id) : selectedIds.delete(id);
+      updateCount();
+    }
+
+    function toggleAll(state) {
+      getFiltered().forEach(q => state ? selectedIds.add(q.id) : selectedIds.delete(q.id));
+      renderList();
+    }
+
+    function updateCount() {
+      document.getElementById('selected-count').textContent = `${selectedIds.size} questions selected`;
+    }
+
+    function generateQCAB() {
+      const chosen = allQuestions.filter(q => selectedIds.has(q.id));
+      if (!chosen.length) return alert('Select at least one question first.');
+
+      const isRuled = document.getElementById('line-style').value === 'ruled';
+      const ruledBg = isRuled
+        ? 'background: repeating-linear-gradient(to bottom, transparent, transparent 29px, #cbd5e1 30px);'
+        : '';
+
+      const printArea = document.getElementById('print-area');
+      printArea.innerHTML = '';
+
+      let pageNumber = 1;
+      chosen.forEach((q, idx) => {
+        for (let p = 1; p <= q.pages; p++) {
+          const page = document.createElement('div');
+          page.className = 'qcab-page';
+
+          const headerHtml = p === 1
+            ? `<div class="qcab-header">
+                 <div>Q${idx + 1}. ${q.question}</div>
+                 <div class="meta">
+                   <span>KPSC ${q.paper} (${q.year}) - ${q.topic}</span>
+                   <span>${q.marks} Marks | ${q.words} Words</span>
+                 </div>
+               </div>`
+            : `<div class="qcab-header">
+                 <div class="meta">
+                   <span>Q${idx + 1} (Continued)</span>
+                   <span>KPSC ${q.paper} (${q.year})</span>
+                 </div>
+               </div>`;
+
+          page.innerHTML = `
+            ${headerHtml}
+            <div class="qcab-body">
+              <div class="margin-col">Candidates must not write on this margin</div>
+              <div class="write-area" style="${ruledBg}"></div>
+              <div class="margin-col right">Candidates must not write on this margin</div>
+            </div>
+            <div class="qcab-footer">
+              <span>KPSC Mains Practice QCAB</span>
+              <span>Page ${pageNumber++}</span>
+            </div>
+          `;
+          printArea.appendChild(page);
+        }
+      });
+
+      window.print();
+    }
+
+    init();
+  </script>
+</body>
+</html>
